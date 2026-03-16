@@ -9,66 +9,44 @@ from scipy import signal
 import datetime
 import matplotlib.dates as mdates
 import pandas as pd
+from Stap1_data_loader import laad_ecg_bestand #in dit bestand staat een functie die automatisch de data map vindt en het bestand inlaadt, je hoeft alleen de naam van het bestand aan te passen als je een ander bestand wilt inladen (dus het bestand met alleen de PACs bv)
 
+# %%
+#hier kan je de naam van het bestand aanpassen als je een ander bestand wilt inladen (dus het bestand met alleen de PACs bv)
+ecg, fs, t = laad_ecg_bestand("004_Groenewoud_PACs+PVCs.mat", plotresult=True)
 
-#%% Path, leads and def read_ecg_mat 
-leads = ['I','II','III','AVR','AVL','AVF','V1','V2','V3','V4','V5','V6']
-path = r"/Users/fenne/Documents/Technical Medicine/TM12005 Advanced Signal Processing/Case 3/TM12005-Case-3/TM12005 Advanced Signal Processing (202526 Q3) - 322026 - 159 PM 2/004_Groenewoud_PACs.mat"
-
-
-def read_ecg_mat(path, plotresult=True):
-    # open datafile
-    data = loadmat(path, squeeze_me=True, struct_as_record=False)
-    ecg = data['ecg'].sig[:,leads.index('II')]
-
-    fs = data['ecg'].header.Sampling_Rate
-    t0 = datetime.datetime(*data['ecg'].start_vec)
-
-    nSamples = data['ecg'].sig.shape[0]
-    t = pd.date_range(
-        start=t0,
-        periods=nSamples,
-        freq=pd.Timedelta(seconds=1/fs)
-    )
-        
-    # Plot signal in time domain
-    if plotresult:
-        fig, ax = plt.subplots(figsize=(9, 3))
-        ax.plot(t, ecg)
-        ax.xaxis.set_major_formatter(mdates.DateFormatter('%H:%M:%S'))
-        ax.set_xlabel("Time (s)")
-        ax.set_ylabel("ECG (mV)")
-        ax.set_title("Raw ECG Signal")
-        plt.show()
-    
-    return ecg, fs, t
-
-#%% Read ECG
-ecg, fs, t = read_ecg_mat(path, plotresult=True)
 
 
 # %% Pan TOMKINS
 #%% PAN TOMKINS 
 
-# Stap 1: bandpass filter
-b,a = signal.butter(2, [5, 15], btype="band", fs=fs)
-band_passed = signal.filtfilt(b, a, ecg)
 
-# Stap 2: derivative filter
-T = 1 / fs          # Bereken de tijd per sample in seconden
-a = 8 * T           # Gebruik T in plaats van de timestamp t[1]
-b = [-1, -2, 0, 2, 1]
-deriv_filtered = signal.lfilter(b, a, band_passed)
+# Pan Tomkins datasetje bouwen
+def ecg_PT(ecg, fs,t):
+    # Stap 1: bandpass filter
+    b,a = signal.butter(2, [5, 15], btype="band", fs=fs)
+    band_passed = signal.filtfilt(b, a, ecg)
 
-# Stap 3: squaring
-squared = deriv_filtered**2
+    # Stap 2: derivative filter
+    T = 1 / fs          # Bereken de tijd per sample in seconden
+    a = 8 * T           # Gebruik T in plaats van de timestamp t[1]
+    b = [-1, -2, 0, 2, 1]
+    deriv_filtered = signal.lfilter(b, a, band_passed)
 
-# Stap 4: moving average integration
-N = 30
-a = 1
-b = np.ones(N)/N
-ecgmai = signal.lfilter(b, a, squared)
+    # Stap 3: squaring
+    squared = deriv_filtered**2
 
+    # Stap 4: moving average integration
+
+    N = 30
+    a = 1
+    b = np.ones(N)/N
+    ecgmai = signal.lfilter(b, a, squared)
+    
+    return ecgmai, band_passed, deriv_filtered, squared, fs, t
+
+#%%
+ecgmai, band_passed, deriv_filtered, squared, fs, t = ecg_PT(ecg, fs, t)
 # peak detection
 locs, prop = signal.find_peaks(ecgmai, height=1e6, distance=int(.3*fs))
 
@@ -77,6 +55,7 @@ locs, prop = signal.find_peaks(ecgmai, height=1e6, distance=int(.3*fs))
 RR_intervals_sec = np.diff(locs) / fs
 mean_RR_interval = np.mean(RR_intervals_sec)
 mean_heartrate = 60 / mean_RR_interval
+
 
 
 #%%
@@ -128,4 +107,4 @@ plt.tight_layout()
 plt.show()
 
 
-# %%
+    # %%
